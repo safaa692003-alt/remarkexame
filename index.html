@@ -38,21 +38,99 @@
   <meta name="apple-mobile-web-app-title" content="مصحح الاختبارات">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
-  <!-- Favicon -->
+  <!-- Favicon & Social Share Logo -->
   <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="shortcut icon" type="image/png" href="favicon.png"/>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="N.Z.remark - مصحح الاختبارات الذكي">
+  <meta property="og:description" content="نظام تصحيح أوراق الامتحانات (OMR) للويب والحاسوب والهاتف">
+  <meta property="og:image" content="icons/Icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="N.Z.remark - مصحح الاختبارات الذكي">
+  <meta name="twitter:image" content="icons/Icon-512.png">
 
   <title>مصحح الاختبارات الذكي</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #F4F7FB;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    }
+    #app-loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #0B1F4B 0%, #1D4ED8 55%, #0D9488 100%);
+      color: #FFFFFF;
+      z-index: 9999;
+      transition: opacity 0.3s ease;
+    }
+    #app-loader.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #app-loader img {
+      width: 96px;
+      height: 96px;
+      border-radius: 22px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      margin-bottom: 18px;
+    }
+    #app-loader .title {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    #app-loader .subtitle {
+      font-size: 13px;
+      opacity: 0.88;
+      margin-bottom: 20px;
+    }
+    #app-loader .spinner {
+      width: 34px;
+      height: 34px;
+      border: 3.5px solid rgba(255, 255, 255, 0.28);
+      border-top-color: #FFFFFF;
+      border-radius: 50%;
+      animation: nz-spin 0.85s linear infinite;
+    }
+    @keyframes nz-spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="app-loader">
+    <img src="icons/Icon-192.png" alt="N.Z.remark">
+    <div class="title">N.Z.remark - مصحح الاختبارات الذكي</div>
+    <div class="subtitle">جارٍ تحميل النظام...</div>
+    <div class="spinner"></div>
+  </div>
+  <script>
+    // Remove stale Flutter service workers that can cause a white screen on desktop browsers
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function(regs) {
+        for (var i = 0; i < regs.length; i++) {
+          regs[i].unregister();
+        }
+      }).catch(function() {});
+    }
+    function hideLoader() {
+      var el = document.getElementById('app-loader');
+      if (el && !el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+        setTimeout(function() { if (el.parentNode) el.parentNode.removeChild(el); }, 350);
+      }
+    }
+    window.addEventListener('flutter-first-frame', hideLoader);
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
