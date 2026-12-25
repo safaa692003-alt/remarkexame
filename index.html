@@ -110,8 +110,8 @@
   <div id="app-loader">
     <img src="icons/Icon-192.png" alt="N.Z.remark">
     <div class="title">N.Z.remark - مصحح الاختبارات الذكي</div>
-    <div class="subtitle">جارٍ تحميل النظام...</div>
-    <div class="spinner"></div>
+    <div class="subtitle" id="app-loader-status">جارٍ تحميل النظام...</div>
+    <div class="spinner" id="app-loader-spinner"></div>
   </div>
   <script>
     // Remove stale Flutter service workers that can cause a white screen on desktop browsers
@@ -122,15 +122,29 @@
         }
       }).catch(function() {});
     }
+    var appLoaded = false;
     function hideLoader() {
+      appLoaded = true;
       var el = document.getElementById('app-loader');
       if (el && !el.classList.contains('hidden')) {
         el.classList.add('hidden');
         setTimeout(function() { if (el.parentNode) el.parentNode.removeChild(el); }, 350);
       }
     }
+    function showLoaderError(msg) {
+      if (appLoaded) return;
+      var st = document.getElementById('app-loader-status');
+      var sp = document.getElementById('app-loader-spinner');
+      if (st) st.textContent = msg;
+      if (sp) sp.style.display = 'none';
+    }
     window.addEventListener('flutter-first-frame', hideLoader);
+    setTimeout(function() {
+      if (!appLoaded) {
+        showLoaderError('تأخر تحميل ملفات التشغيل (main.dart.js / canvaskit). تأكد من رفع كامل محتويات مجلد build/web.');
+      }
+    }, 15000);
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="flutter_bootstrap.js" async onerror="showLoaderError('تعذر العثور على flutter_bootstrap.js — تأكد من رفع محتويات build/web كاملةً.')"></script>
 </body>
 </html>
