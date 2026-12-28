@@ -34,6 +34,7 @@
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="مصحح الاختبارات">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
@@ -115,11 +116,18 @@
     <div class="spinner" id="app-loader-spinner"></div>
   </div>
   <script>
-    // Remove stale Flutter service workers that can cause a white screen on desktop browsers
+    // Remove stale Flutter service workers & CacheStorage so users always get the latest release
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then(function(regs) {
         for (var i = 0; i < regs.length; i++) {
           regs[i].unregister();
+        }
+      }).catch(function() {});
+    }
+    if ('caches' in window) {
+      caches.keys().then(function(names) {
+        for (var i = 0; i < names.length; i++) {
+          caches.delete(names[i]);
         }
       }).catch(function() {});
     }
