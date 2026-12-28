@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.isAdmin == false &&
+        request.resource.data.isLifetime == false &&
+        request.resource.data.status == 'trial';
+
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.isAdmin == resource.data.isAdmin
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /license_keys/{code} {
+      allow read: if isSignedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.active == true &&
+        resource.data.usedBy == null &&
+        request.resource.data.active == false &&
+        request.resource.data.usedBy == request.auth.uid
+      );
+    }
+
+    // Admin login credentials (SHA-256 hashed password)
+    match /admin_config/{docId} {
+      allow read, write: if true;
+    }
+
+    // Site visits history
+    match /site_visits/{visitId} {
+      allow create, read: if true;
+      allow update, delete: if isAdmin();
+    }
+
+    // Site changes / activity logs
+    match /activity_logs/{logId} {
+      allow create, read: if true;
+      allow update, delete: if isAdmin();
+    }
+
+    // Global site overview counters (visits, exams, graded papers)
+    match /site_stats/{docId} {
+      allow read, write: if true;
+    }
+
+    // Landing page media (images & videos managed from Admin Panel)
+    match /site_media/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
