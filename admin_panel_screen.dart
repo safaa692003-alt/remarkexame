@@ -37,6 +37,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   LandingMediaConfig _media = LandingMediaService.instance.notifier.value;
   bool _loading = true;
   bool _savingMedia = false;
+  bool _deletingActivities = false;
   String? _licenseError;
   String? _analyticsError;
   _UserFilter _userFilter = _UserFilter.all;
@@ -1273,6 +1274,138 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     );
   }
 
+  Future<void> _deleteSingleActivity(SiteActivityRecord activity) async {
+    if (_deletingActivities) return;
+    setState(() => _deletingActivities = true);
+    try {
+      await AdminAnalyticsService.instance.deleteActivity(activity.id);
+      if (!mounted) return;
+      setState(() {
+        _activities = _activities.where((x) => x.id != activity.id).toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('تم حذف النشاط بنجاح.', 'Activity deleted successfully.'),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final isPerm = e.toString().contains('permission-denied');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isPerm
+                ? tr(
+                    'يتطلب حذف النشاطات تسجيل الدخول بحساب المدير في Firebase أولاً.',
+                    'Deleting activities requires Firebase Admin sign-in.',
+                  )
+                : tr('فشل حذف النشاط: $e', 'Failed to delete activity: $e'),
+          ),
+          action: isPerm
+              ? SnackBarAction(
+                  label: tr('تسجيل الدخول', 'Sign In'),
+                  onPressed: _showFirebaseAdminSignInDialog,
+                )
+              : null,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deletingActivities = false);
+    }
+  }
+
+  Future<void> _confirmAndClearAllActivities() async {
+    if (_deletingActivities || _activities.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Icon(Icons.delete_sweep_rounded, color: Colors.red.shade700),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tr('حذف جميع النشاطات', 'Clear All Activities'),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          tr(
+            'هل أنت متأكد من حذف جميع سجلات النشاطات نهائياً؟ لا يمكن التراجع عن هذه العملية.',
+            'Are you sure you want to permanently delete all activity logs? This cannot be undone.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(tr('إلغاء', 'Cancel')),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.delete_forever_rounded, size: 18),
+            label: Text(tr('نعم، حذف الكل', 'Yes, Delete All')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingActivities = true);
+    try {
+      final count = await AdminAnalyticsService.instance.clearAllActivities();
+      if (!mounted) return;
+      setState(() => _activities = []);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'تم حذف $count نشاط بنجاح.',
+              'Deleted $count activity logs successfully.',
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final isPerm = e.toString().contains('permission-denied');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isPerm
+                ? tr(
+                    'يتطلب حذف النشاطات تسجيل الدخول بحساب المدير في Firebase أولاً.',
+                    'Deleting activities requires Firebase Admin sign-in.',
+                  )
+                : tr(
+                    'فشل حذف النشاطات: $e',
+                    'Failed to clear activities: $e',
+                  ),
+          ),
+          action: isPerm
+              ? SnackBarAction(
+                  label: tr('تسجيل الدخول', 'Sign In'),
+                  onPressed: _showFirebaseAdminSignInDialog,
+                )
+              : null,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deletingActivities = false);
+    }
+  }
+
   Widget _buildAnalyticsTab() {
     if (_analyticsError != null) {
       return Center(
@@ -1370,13 +1503,46 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                           color: Color(0xFF1D4ED8),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          'سجل نشاطات المستخدمين (${_activities.length})',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                        Expanded(
+                          child: Text(
+                            'سجل نشاطات المستخدمين (${_activities.length})',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
+                        if (_activities.isNotEmpty)
+                          OutlinedButton.icon(
+                            onPressed: _deletingActivities
+                                ? null
+                                : _confirmAndClearAllActivities,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red.shade700,
+                              side: BorderSide(color: Colors.red.shade200),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                            ),
+                            icon: _deletingActivities
+                                ? SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.red.shade700,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.delete_sweep_rounded,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              tr('حذف جميع النشاطات', 'Clear All'),
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -1436,6 +1602,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                                   ),
                                 ),
                               ],
+                            ),
+                            trailing: IconButton(
+                              tooltip: tr('حذف هذا النشاط', 'Delete activity'),
+                              onPressed: _deletingActivities
+                                  ? null
+                                  : () => _deleteSingleActivity(a),
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                                color: Colors.red.shade600,
+                              ),
                             ),
                           );
                         },
