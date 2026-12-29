@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import '../services/admin_analytics_service.dart';
 import '../services/export_platform.dart';
 import '../services/landing_media_service.dart';
+import '../services/license_service.dart';
 import '../services/locale_service.dart';
 import '../widgets/inline_video_player.dart';
 import '../widgets/language_switcher_button.dart';
 import '../widgets/pricing_plans_widget.dart';
 import 'android_download_screen.dart';
+import 'auth_screen.dart';
 
 class LandingScreen extends StatefulWidget {
   final VoidCallback onEnterApp;
@@ -733,15 +735,7 @@ class _LandingScreenState extends State<LandingScreen> {
                             'تحميل تطبيق الأندرويد',
                             'Download Android APK',
                           ),
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => AndroidDownloadScreen(
-                                  onEnterApp: widget.onEnterApp,
-                                ),
-                              ),
-                            );
-                          },
+                          onTap: _handleAndroidCardTap,
                         ),
                       ),
                       SizedBox(
@@ -758,7 +752,7 @@ class _LandingScreenState extends State<LandingScreen> {
                             'طريقة التثبيت على الآيفون',
                             'Install on iPhone',
                           ),
-                          onTap: _showIosInstallGuideDialog,
+                          onTap: _handleIosCardTap,
                         ),
                       ),
                       SizedBox(
@@ -779,6 +773,56 @@ class _LandingScreenState extends State<LandingScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _handleAndroidCardTap() {
+    if (!LicenseService.instance.isFirebaseReady ||
+        LicenseService.instance.currentUser != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AndroidDownloadScreen(
+            onEnterApp: widget.onEnterApp,
+          ),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (authContext) => AuthScreen(
+          onAuthenticated: (_) {
+            Navigator.of(authContext).pushReplacement(
+              MaterialPageRoute(
+                builder: (_) => AndroidDownloadScreen(
+                  onEnterApp: widget.onEnterApp,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _handleIosCardTap() {
+    if (!LicenseService.instance.isFirebaseReady ||
+        LicenseService.instance.currentUser != null) {
+      _showIosInstallGuideDialog();
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (authContext) => AuthScreen(
+          onAuthenticated: (_) {
+            Navigator.of(authContext).pop();
+            if (!mounted) return;
+            _showIosInstallGuideDialog();
+          },
         ),
       ),
     );
