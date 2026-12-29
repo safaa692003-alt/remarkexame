@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import '../services/admin_analytics_service.dart';
 import '../services/landing_media_service.dart';
 import '../services/license_service.dart';
 import '../services/locale_service.dart';
@@ -26,10 +27,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   late TabController _tabController;
   List<UserLicenseInfo> _users = [];
   List<LicenseKeyRecord> _keys = [];
+  SiteOverviewStats _overviewStats = const SiteOverviewStats(
+    totalVisits: 0,
+    totalExams: 0,
+    totalGradedPapers: 0,
+  );
+  List<SiteVisitRecord> _visits = [];
+  List<SiteActivityRecord> _activities = [];
   LandingMediaConfig _media = LandingMediaService.instance.notifier.value;
   bool _loading = true;
   bool _savingMedia = false;
   String? _licenseError;
+  String? _analyticsError;
   _UserFilter _userFilter = _UserFilter.all;
   final TextEditingController _userSearchCtrl = TextEditingController();
   String _userSearchQuery = '';
@@ -45,7 +54,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _loadAll();
   }
 
@@ -60,6 +69,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     setState(() {
       _loading = true;
       _licenseError = null;
+      _analyticsError = null;
     });
 
     LandingMediaConfig loadedMedia = _media;
@@ -68,6 +78,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
         forceRefresh: true,
       );
     } catch (_) {}
+
+    SiteOverviewStats stats = _overviewStats;
+    List<SiteVisitRecord> visits = _visits;
+    List<SiteActivityRecord> activities = _activities;
+    String? analyticsErr;
+    try {
+      final analyticsResults = await Future.wait([
+        AdminAnalyticsService.instance.fetchOverviewStats(),
+        AdminAnalyticsService.instance.fetchRecentVisits(limit: 150),
+        AdminAnalyticsService.instance.fetchRecentActivities(limit: 150),
+      ]);
+      stats = analyticsResults[0] as SiteOverviewStats;
+      visits = analyticsResults[1] as List<SiteVisitRecord>;
+      activities = analyticsResults[2] as List<SiteActivityRecord>;
+    } catch (e) {
+      analyticsErr = 'تعذر تحميل سجل الزيارات والنشاط: $e';
+    }
 
     List<UserLicenseInfo> users = _users;
     List<LicenseKeyRecord> keys = _keys;
@@ -86,11 +113,210 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     if (!mounted) return;
     setState(() {
       _media = loadedMedia;
+      _overviewStats = stats;
+      _visits = visits;
+      _activities = activities;
+      _analyticsError = analyticsErr;
       _users = users;
       _keys = keys;
       _licenseError = licErr;
       _loading = false;
     });
+  }
+
+  Future<void> _showFirebaseAdminSignInDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final emailCtrl = TextEditingController(
+      text: LicenseService.instance.currentUser?.email ?? '',
+    );
+    final passCtrl = TextEditingController();
+    bool obscure = true;
+    bool signingIn = false;
+    String? dialogError;
+
+    final signedIn = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Row(
+            children: [
+              const Icon(Icons.verified_user_outlined, color: Color(0xFF1D4ED8)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  tr(
+                    'تسجيل دخول حساب المدير (Firebase)',
+                    'Firebase Admin Account Sign-In',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 420,
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      tr(
+                        'أدخل البريد الإلكتروني وكلمة المرور لحساب المدير المفعّل لديه حقل isAdmin = true في قاعدة بيانات Firestore.',
+                        'Enter the email and password of your admin account (with isAdmin = true in Firestore).',
+                      ),
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.45,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (dialogError != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: TextStyle(
+                            color: Colors.red.shade800,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    TextFormField(
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      textDirection: TextDirection.ltr,
+                      decoration: InputDecoration(
+                        labelText: tr('البريد الإلكتروني', 'Email'),
+                        prefixIcon: const Icon(Icons.email_outlined),
+                      ),
+                      validator: (v) =>
+                          (v == null || !v.trim().contains('@'))
+                              ? tr(
+                                  'يرجى إدخال بريد إلكتروني صحيح',
+                                  'Please enter a valid email',
+                                )
+                              : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: passCtrl,
+                      obscureText: obscure,
+                      decoration: InputDecoration(
+                        labelText: tr('كلمة المرور', 'Password'),
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setDialogState(() => obscure = !obscure),
+                          icon: Icon(
+                            obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
+                      ),
+                      validator: (v) => (v == null || v.length < 6)
+                          ? tr(
+                              'كلمة المرور يجب أن تكون 6 أحرف على الأقل',
+                              'Password must be at least 6 characters',
+                            )
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: signingIn ? null : () => Navigator.pop(ctx, false),
+              child: Text(tr('إلغاء', 'Cancel')),
+            ),
+            FilledButton.icon(
+              onPressed: signingIn
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() {
+                        signingIn = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final info = await LicenseService.instance.signInWithEmail(
+                          email: emailCtrl.text,
+                          password: passCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        if (!info.isAdmin) {
+                          setDialogState(() {
+                            signingIn = false;
+                            dialogError = tr(
+                              'تم تسجيل الدخول بنجاح بحساب (${info.email})، لكن حقل isAdmin في Firestore لا يزال false. يرجى تعديله إلى true من Firebase Console ثم المحاولة مجدداً.',
+                              'Signed in as (${info.email}), but isAdmin is still false in Firestore. Please set isAdmin to true in Firebase Console.',
+                            );
+                          });
+                          return;
+                        }
+                        Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setDialogState(() {
+                          signingIn = false;
+                          dialogError = tr(
+                            'فشل تسجيل الدخول: $e',
+                            'Sign-in failed: $e',
+                          );
+                        });
+                      }
+                    },
+              icon: signingIn
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.login_rounded, size: 18),
+              label: Text(tr('تسجيل الدخول', 'Sign In')),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    emailCtrl.dispose();
+    passCtrl.dispose();
+
+    if (signedIn == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'تم تفعيل صلاحية المدير بنجاح، جارٍ تحديث البيانات...',
+              'Admin access verified. Refreshing data...',
+            ),
+          ),
+        ),
+      );
+      await _loadAll();
+    }
   }
 
   Future<void> _generateKey(int days, String label) async {
@@ -914,6 +1140,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
           isScrollable: true,
           tabs: [
             Tab(text: 'المستخدمون (${_users.length})'),
+            Tab(text: 'الزيارات والنشاط (${_activities.length})'),
             Tab(text: 'أكواد التفعيل (${_keys.length})'),
             Tab(
               text:
@@ -928,6 +1155,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
               controller: _tabController,
               children: [
                 _buildUsersTab(),
+                _buildAnalyticsTab(),
                 _buildKeysTab(),
                 _buildMediaTab(),
               ],
@@ -956,14 +1184,349 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     return null;
   }
 
-  Widget _buildUsersTab() {
-    if (_licenseError != null) {
+  Widget _buildPermissionErrorCard(String errorText) {
+    final currentEmail = LicenseService.instance.currentUser?.email;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.lock_person_outlined,
+                    size: 52,
+                    color: Color(0xFFD97706),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    tr(
+                      'مطلوب تسجيل دخول حساب المدير في Firebase',
+                      'Firebase Admin Sign-In Required',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    currentEmail != null && currentEmail.isNotEmpty
+                        ? tr(
+                            'الحساب المسجّل حالياً: $currentEmail\nيرجى التأكد أن حقل isAdmin = true لهذا الحساب في Firestore، أو سجّل الدخول بحساب المدير.',
+                            'Currently signed in as: $currentEmail\nEnsure isAdmin = true in Firestore, or sign in with an admin account.',
+                          )
+                        : tr(
+                            'لعرض قائمة المستخدمين وأكواد التفعيل، يرجى تسجيل الدخول بحساب المدير (الذي يحمل isAdmin = true في Firestore).',
+                            'To view users and license keys, sign in with your Firebase admin account (isAdmin = true in Firestore).',
+                          ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.5,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _showFirebaseAdminSignInDialog,
+                        icon: const Icon(Icons.verified_user_outlined),
+                        label: Text(
+                          tr(
+                            'تسجيل دخول حساب المدير',
+                            'Sign In as Admin',
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _loadAll,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(tr('إعادة المحاولة', 'Retry')),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    errorText,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.grey.shade500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAnalyticsTab() {
+    if (_analyticsError != null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(_licenseError!, textAlign: TextAlign.center),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_analyticsError!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _loadAll,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(tr('إعادة المحاولة', 'Retry')),
+              ),
+            ],
+          ),
         ),
       );
+    }
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 980),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 680;
+                final cardWidth = isWide
+                    ? (constraints.maxWidth - 30) / 4
+                    : (constraints.maxWidth - 10) / 2;
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _buildUserStatCard(
+                      width: cardWidth,
+                      title: 'إجمالي الزيارات',
+                      count: _overviewStats.totalVisits,
+                      subtitle: 'عدد مرات فتح الموقع/التطبيق',
+                      icon: Icons.visibility_rounded,
+                      color: const Color(0xFF1D4ED8),
+                      selected: false,
+                      onTap: () {},
+                    ),
+                    _buildUserStatCard(
+                      width: cardWidth,
+                      title: 'إجمالي الاختبارات',
+                      count: _overviewStats.totalExams,
+                      subtitle: 'الاختبارات المنشأة',
+                      icon: Icons.assignment_outlined,
+                      color: const Color(0xFF0F766E),
+                      selected: false,
+                      onTap: () {},
+                    ),
+                    _buildUserStatCard(
+                      width: cardWidth,
+                      title: 'الأوراق المصححة',
+                      count: _overviewStats.totalGradedPapers,
+                      subtitle: 'أوراق الطلاب المصححة',
+                      icon: Icons.fact_check_outlined,
+                      color: Colors.green.shade700,
+                      selected: false,
+                      onTap: () {},
+                    ),
+                    _buildUserStatCard(
+                      width: cardWidth,
+                      title: 'النشاطات المسجلة',
+                      count: _activities.length,
+                      subtitle: 'آخر ${_activities.length} عملية',
+                      icon: Icons.history_rounded,
+                      color: const Color(0xFF7C3AED),
+                      selected: false,
+                      onTap: () {},
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+
+            // ===== RECENT ACTIVITIES =====
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.bolt_rounded,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'سجل نشاطات المستخدمين (${_activities.length})',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (_activities.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          'لا توجد نشاطات مسجلة بعد.',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                      )
+                    else
+                      ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _activities.length > 50
+                            ? 50
+                            : _activities.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final a = _activities[index];
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            leading: CircleAvatar(
+                              backgroundColor: const Color(0xFF1D4ED8)
+                                  .withValues(alpha: 0.10),
+                              child: const Icon(
+                                Icons.event_note_rounded,
+                                size: 19,
+                                color: Color(0xFF1D4ED8),
+                              ),
+                            ),
+                            title: Text(
+                              a.action,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (a.details.isNotEmpty)
+                                  Text(
+                                    a.details,
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${a.actorEmail} • ${_formatDate(a.timestamp)}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // ===== RECENT VISITS =====
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.public_rounded,
+                          color: Color(0xFF0F766E),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'آخر الزيارات (${_visits.length})',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (_visits.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          'لا توجد زيارات مسجلة بعد.',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                      )
+                    else
+                      ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _visits.length > 50 ? 50 : _visits.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final v = _visits[index];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            leading: const Icon(
+                              Icons.devices_rounded,
+                              size: 20,
+                              color: Color(0xFF0F766E),
+                            ),
+                            title: Text(
+                              v.userEmail,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${v.platform} • ${_formatDate(v.visitedAt)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUsersTab() {
+    if (_licenseError != null) {
+      return _buildPermissionErrorCard(_licenseError!);
     }
     if (_users.isEmpty) {
       return const Center(child: Text('لا يوجد مستخدمون مسجلون بعد.'));
@@ -1651,12 +2214,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
 
   Widget _buildKeysTab() {
     if (_licenseError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(_licenseError!, textAlign: TextAlign.center),
-        ),
-      );
+      return _buildPermissionErrorCard(_licenseError!);
     }
     return Center(
       child: ConstrainedBox(
